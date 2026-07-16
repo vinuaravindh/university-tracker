@@ -36,19 +36,32 @@ def test_url_to_sourced_profile(client):
     assert slot["fact"]["sources"][0]["excerpt"] == "Apply via the Common App"
     assert slot["fact"]["sources"][0]["snapshot_id"] is not None
 
-    # the no-citation fact was dropped (no excerpt => no fact) → housing is a gap
-    assert _find_slot(profile, "housing")["fact"] is None
+    # the no-citation fact was dropped (no excerpt => no fact) and never found
+    # elsewhere → meal_plans stays a gap
+    assert _find_slot(profile, "meal_plans")["fact"] is None
+
+    # GAP-DRIVEN CRAWL: housing wasn't on the homepage; the agent followed the
+    # "Housing & Residence" link and filled it from /housing
+    housing = _find_slot(profile, "housing")
+    assert housing["fact"] is not None
+    assert housing["fact"]["value"] == "Guaranteed for first-years"
+    assert "/housing" in housing["fact"]["sources"][0]["source_url"]
 
     # differing NUMERIC sources flag a conflict (tuition 32k vs 45k)
     tuition = _find_slot(profile, "tuition_international")
     assert tuition["fact"]["verification_state"] == "conflicting"
     assert len(tuition["fact"]["sources"]) == 2
 
-    # differing PROSE (country wording) is not a conflict — highest confidence
-    # wins and both sources are retained
+    # AI RECONCILE: "research university" and "public research university" are
+    # merged to the more complete value, not flagged as a conflict
+    inst = _find_slot(profile, "institution_type")
+    assert inst["fact"]["value"] == "public research university"
+    assert inst["fact"]["verification_state"] == "unverified"
+
+    # reconcile keeps prose agreement clean: country resolved, not conflicting
     country = _find_slot(profile, "country")
     assert country["fact"]["verification_state"] == "unverified"
-    assert country["fact"]["value"] == "Testland"  # 0.95 conf beat the 0.6 variant
+    assert country["fact"]["value"] == "Testland"
     assert len(country["fact"]["sources"]) == 2
 
 

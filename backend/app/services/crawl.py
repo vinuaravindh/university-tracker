@@ -28,11 +28,17 @@ RELEVANT_LINK_KEYWORDS = [
 
 
 @dataclass
+class Link:
+    url: str
+    text: str  # anchor text — often names the topic ("Tuition & Fees", "Housing")
+
+
+@dataclass
 class Page:
     url: str
     title: str
     markdown: str
-    links: list[str] = field(default_factory=list)
+    links: list[Link] = field(default_factory=list)
 
     @property
     def content_hash(self) -> str:
@@ -61,13 +67,14 @@ def _clean_html_to_markdown(html: str) -> tuple[str, str]:
     return title, md
 
 
-def _extract_links(html: str, base_url: str) -> list[str]:
+def _extract_links(html: str, base_url: str) -> list[Link]:
     soup = BeautifulSoup(html, "html.parser")
     links = []
     for a in soup.find_all("a", href=True):
         href = urljoin(base_url, a["href"].split("#")[0])
         if href.startswith(("http://", "https://")):
-            links.append(href)
+            text = " ".join(a.get_text(" ", strip=True).split())[:120]
+            links.append(Link(url=href, text=text))
     return links
 
 
@@ -90,12 +97,20 @@ def fetch_page(url: str, client: httpx.Client | None = None) -> Page:
             client.close()
 
 
-def _score_link(url: str) -> int:
-    path = urlparse(url).path.lower()
+def _score_link(link: Link) -> int:
+    """Generic relevance for the initial BFS (URL path + anchor text)."""
+    haystack = f"{urlparse(link.url).path.lower()} {link.text.lower()}"
     for i, kw in enumerate(RELEVANT_LINK_KEYWORDS):
-        if kw in path:
+        if kw in haystack:
             return len(RELEVANT_LINK_KEYWORDS) - i
     return 0
+
+
+def keyword_score(link: Link, keywords: list[str]) -> int:
+    """How well a link matches a specific field's keywords — used by the
+    gap-driven crawl to chase the pages that hold the still-missing fields."""
+    haystack = f"{urlparse(link.url).path.lower()} {link.text.lower()}"
+    return sum(1 for kw in keywords if kw in haystack)
 
 
 def crawl_site(start_url: str, max_pages: int = 8) -> list[Page]:
@@ -104,17 +119,17 @@ def crawl_site(start_url: str, max_pages: int = 8) -> list[Page]:
     domain = normalize_domain(start_url)
     pages: list[Page] = []
     seen: set[str] = set()
-    queue: list[str] = [start_url]
+    queue: list[Link] = [Link(url=start_url, text="")]
 
     with httpx.Client(headers={"User-Agent": USER_AGENT}, follow_redirects=True, timeout=20) as client:
         while queue and len(pages) < max_pages:
-            url = queue.pop(0)
-            norm = url.rstrip("/")
+            link = queue.pop(0)
+            norm = link.url.rstrip("/")
             if norm in seen:
                 continue
             seen.add(norm)
             try:
-                page = fetch_page(url, client=client)
+                page = fetch_page(link.url, client=client)
             except Exception:
                 continue
             if not page.markdown:
@@ -123,7 +138,7 @@ def crawl_site(start_url: str, max_pages: int = 8) -> list[Page]:
 
             candidates = [
                 l for l in page.links
-                if _same_site(l, domain) and l.rstrip("/") not in seen and _score_link(l) > 0
+                if _same_site(l.url, domain) and l.url.rstrip("/") not in seen and _score_link(l) > 0
             ]
             candidates.sort(key=_score_link, reverse=True)
             queue.extend(candidates[: max_pages * 2])

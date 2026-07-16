@@ -34,7 +34,7 @@ refresh-on-stale from later phases since the same agent graph powers them.
 |---|---|
 | Frontend | React + TypeScript + Vite, Tailwind, TanStack Query |
 | Backend | FastAPI (Python 3.11+), SQLAlchemy 2 |
-| Agent | LangGraph graph: `plan → crawl → extract → (search → extract) → persist` |
+| Agent | LangGraph graph: `plan → crawl → extract → (gap-crawl/search → extract)* → reconcile → finalize` |
 | LLM | Gemini 2.5 Flash (AI Studio free tier), JSON mode; Ollama fallback adapter |
 | Crawl | httpx + BeautifulSoup → cleaned markdown (crawl4ai optional extra) |
 | Search | SearXNG or Tavily (optional; agent skips gap-search when unset) |
@@ -44,6 +44,20 @@ One research graph serves all three triggers (`initial_crawl`, `ask`, `refresh`)
 decides which fields are in scope. Free-tier guardrails are built in: per-run budgets
 (`CRAWL_MAX_PAGES`, `RUN_MAX_LLM_CALLS`, `RUN_MAX_SEARCHES`), one extraction call per page (never
 per field), and exponential backoff on `429 RESOURCE_EXHAUSTED`.
+
+**Coverage.** The initial crawl only reaches so far, so the agent keeps a pool of every internal
+link it sees (with anchor text) and runs a **gap-driven crawl**: for the fields still missing, it
+follows the pooled links whose text/URL best match them (an anchor reading "Tuition & Fees" for the
+tuition fields, "Housing & Residence" for housing). This needs no search provider; a configured
+SearXNG/Tavily is an additional fallback for gaps the site itself doesn't answer.
+
+**Progressive fill.** Facts are persisted per page as they're extracted, so the profile fills in
+while the run is still going (the profile page polls every 2s during a run).
+
+**Reconciliation.** After extraction, one bounded LLM call reviews any field whose sources disagree:
+it merges equivalent phrasings ("research university" ≡ "public research university") and flags only
+genuine conflicts. This complements the cheap numeric heuristic (which catches tuition/fee/rate
+disagreements without an LLM call). Toggle with `ENABLE_LLM_RECONCILE`.
 
 Single-user prototype, multi-user ready: every owned row carries a `user_id` (fixed
 `APP_USER_ID`), so Phase 4 (Supabase auth + RLS) is a migration, not a rewrite.

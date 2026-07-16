@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # Facts older than this are surfaced as stale for time-sensitive fields
     stale_after_days: int = 90
 
+    # One bounded LLM call per run reconciles differing candidate values
+    # (merges equivalents, flags genuine conflicts). Disable to save quota.
+    enable_llm_reconcile: bool = True
+
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
 

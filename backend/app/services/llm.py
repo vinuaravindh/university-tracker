@@ -13,8 +13,15 @@ from typing import Protocol
 
 import httpx
 
-from app.agents.prompts import EXTRACTION_PROMPT, EXTRACTION_SYSTEM, format_fields_block
-from app.agents.schema import ExtractedFact, PageExtraction
+from app.agents.prompts import (
+    EXTRACTION_PROMPT,
+    EXTRACTION_SYSTEM,
+    RECONCILE_PROMPT,
+    RECONCILE_SYSTEM,
+    format_fields_block,
+    format_reconcile_block,
+)
+from app.agents.schema import ExtractedFact, PageExtraction, ReconciledField, Reconciliation
 from app.config import get_settings
 
 MAX_PAGE_CHARS = 14_000
@@ -25,6 +32,10 @@ class LLMClient(Protocol):
     def extract_facts(
         self, university_name: str, page_url: str, page_markdown: str, target_fields: list[dict]
     ) -> list[ExtractedFact]: ...
+
+    def reconcile_values(
+        self, university_name: str, items: list[dict]
+    ) -> list[ReconciledField]: ...
 
 
 def _build_prompt(university_name: str, page_url: str, page_markdown: str, target_fields: list[dict]) -> str:
@@ -84,6 +95,30 @@ class GeminiClient:
                     raise
         raise RuntimeError(f"Gemini rate-limited after retries: {last_err}")
 
+    def reconcile_values(self, university_name, items):
+        prompt = RECONCILE_PROMPT.format(
+            university_name=university_name, fields_block=format_reconcile_block(items)
+        )
+        for delay in [0] + BACKOFF_SCHEDULE:
+            if delay:
+                time.sleep(delay)
+            try:
+                resp = self._client.models.generate_content(
+                    model=self._model,
+                    contents=prompt,
+                    config={
+                        "system_instruction": RECONCILE_SYSTEM,
+                        "response_mime_type": "application/json",
+                        "response_schema": Reconciliation,
+                    },
+                )
+                parsed = resp.parsed or Reconciliation.model_validate_json(resp.text or "{}")
+                return parsed.fields
+            except Exception as e:
+                if "429" not in str(e) and "RESOURCE_EXHAUSTED" not in str(e):
+                    raise
+        return []
+
 
 class OllamaClient:
     """Local open-model fallback (zero cost, offline experimentation)."""
@@ -111,6 +146,27 @@ class OllamaClient:
         content = resp.json()["message"]["content"]
         parsed = PageExtraction.model_validate(json.loads(content))
         return _postprocess(parsed, page_url, {f["key"] for f in target_fields})
+
+    def reconcile_values(self, university_name, items):
+        prompt = RECONCILE_PROMPT.format(
+            university_name=university_name, fields_block=format_reconcile_block(items)
+        )
+        resp = httpx.post(
+            f"{self._base_url}/api/chat",
+            json={
+                "model": self._model,
+                "messages": [
+                    {"role": "system", "content": RECONCILE_SYSTEM},
+                    {"role": "user", "content": prompt},
+                ],
+                "format": Reconciliation.model_json_schema(),
+                "stream": False,
+            },
+            timeout=120,
+        )
+        resp.raise_for_status()
+        content = resp.json()["message"]["content"]
+        return Reconciliation.model_validate(json.loads(content)).fields
 
 
 def get_llm_client() -> LLMClient | None:

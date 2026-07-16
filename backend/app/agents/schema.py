@@ -16,3 +16,16 @@ class ExtractedFact(BaseModel):
 
 class PageExtraction(BaseModel):
     facts: list[ExtractedFact] = []
+
+
+class ReconciledField(BaseModel):
+    """One field's reconciliation across differing candidate values."""
+
+    field_key: str
+    resolved_value: str
+    is_conflict: bool = False  # true only when values materially disagree
+    reason: str = ""
+
+
+class Reconciliation(BaseModel):
+    fields: list[ReconciledField] = []
