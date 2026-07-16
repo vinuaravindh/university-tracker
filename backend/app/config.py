@@ -9,7 +9,9 @@ DEFAULT_APP_USER_ID = "00000000-0000-0000-0000-000000000001"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # env_ignore_empty: a blank value in .env (e.g. `DATABASE_URL=`) falls back
+    # to the field default instead of overriding it with "".
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     # Database — SQLite by default for zero-setup local runs; point at
     # Supabase/Postgres via DATABASE_URL for the pgvector-backed setup.
