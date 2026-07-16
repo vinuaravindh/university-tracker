@@ -19,6 +19,7 @@ from app.db import SessionLocal
 from app.models.orm import (
     AgentRun,
     ContentType,
+    DataType,
     Fact,
     FactSource,
     RunStatus,
@@ -61,6 +62,28 @@ def _slugify(text: str, max_len: int = 40) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:max_len]
     digest = hashlib.sha1(text.encode()).hexdigest()[:6]
     return f"ask_{slug}_{digest}"
+
+
+def _extract_number(value: str | None) -> float | None:
+    """First numeric magnitude in a value string ('USD 32,000/year' -> 32000)."""
+    if not value:
+        return None
+    m = re.search(r"\d[\d,]*(?:\.\d+)?", value)
+    if not m:
+        return None
+    try:
+        return float(m.group(0).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _numbers_conflict(values: list[str | None]) -> bool:
+    """True only when extracted numbers differ by more than ~1% — so '$30,000'
+    and '$30,000/year' agree, but $30,000 vs $45,000 is a real conflict."""
+    nums = sorted({n for v in values if (n := _extract_number(v)) is not None})
+    if len(nums) < 2:
+        return False
+    return any((b - a) / max(b, 1.0) > 0.01 for a, b in zip(nums, nums[1:]))
 
 
 # ---------------- Nodes ----------------
@@ -280,6 +303,7 @@ def persist(state: ResearchState) -> ResearchState:
                 select(TemplateField).where(TemplateField.key == field_key)
             ).scalar_one_or_none()
             content_type = tf.content_type if tf else ContentType.field
+            data_type = tf.data_type if tf else DataType.text
 
             fact = db.execute(
                 select(Fact).where(
@@ -321,16 +345,19 @@ def persist(state: ResearchState) -> ResearchState:
                     )
                 )
 
-            # Conflict: sources implying materially different values.
-            distinct = {c["value"].strip().lower() for c in candidates if c["value"]}
-            existing_vals = {
-                s.extracted_value.strip().lower()
-                for s in fact.sources
-                if s.extracted_value
-            }
-            if len(distinct | existing_vals) > 1 and fact.verification_state != VerificationState.verified:
-                fact.verification_state = VerificationState.conflicting
-                conflict_count += 1
+            # Conflict detection is limited to comparable numeric values
+            # (currency, number) — tuition, fees, acceptance rate. Prose fields
+            # (a university's name, "how to apply") and briefs legitimately vary
+            # in wording from page to page, so differing text is expected, not a
+            # conflict: the highest-confidence value wins and the rest are kept
+            # as provenance. This keeps the conflict flag meaningful.
+            if data_type in (DataType.currency, DataType.number) and fact.verification_state != VerificationState.verified:
+                all_values = [c["value"] for c in candidates] + [
+                    s.extracted_value for s in fact.sources
+                ]
+                if _numbers_conflict(all_values):
+                    fact.verification_state = VerificationState.conflicting
+                    conflict_count += 1
 
         run = db.get(AgentRun, run_id)
         run.status = RunStatus.succeeded

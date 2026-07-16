@@ -19,7 +19,9 @@ refresh-on-stale from later phases since the same agent graph powers them.
   The extraction rule is strict: *no citation ⇒ no fact*.
 - **Verification states** — `unverified` (muted proposal) → `verified` (you checked the source),
   plus `stale` (time-sensitive fact past the re-check threshold) and `conflicting` (sources
-  disagree; you pick the winner).
+  disagree; you pick the winner). Conflict flagging is reserved for comparable **numeric** values
+  (tuition, fees, acceptance rate) — prose fields and briefs vary in wording page to page, so the
+  highest-confidence value wins and the alternates are kept as sources rather than flagged.
 - **Ask box** — ask a specific question on a profile; the answer arrives as a new sourced brief.
 - **Notes stream** — your own notes and questions-to-ask, kept visually separate from collected facts.
 - **Review inbox** — everything needing attention (unverified / stale / conflicting) across all
@@ -84,6 +86,15 @@ cd backend && .venv/bin/python -m pytest
 
 The suite drives the full Phase 0 flow (URL → crawl → extract → persist → review → verify → 
 conflict resolution) against a deterministic fake LLM and crawler.
+
+### Maintenance
+
+If you researched universities before the conflict rule was narrowed to numeric fields, clear the
+old false conflicts in place (no re-crawl, uses stored sources):
+
+```bash
+cd backend && python -m app.scripts.recheck_conflicts
+```
 
 ## Project structure
 

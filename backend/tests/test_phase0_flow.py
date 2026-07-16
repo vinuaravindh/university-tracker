@@ -39,9 +39,16 @@ def test_url_to_sourced_profile(client):
     # the no-citation fact was dropped (no excerpt => no fact) → housing is a gap
     assert _find_slot(profile, "housing")["fact"] is None
 
-    # conflicting sources flag the fact
+    # differing NUMERIC sources flag a conflict (tuition 32k vs 45k)
+    tuition = _find_slot(profile, "tuition_international")
+    assert tuition["fact"]["verification_state"] == "conflicting"
+    assert len(tuition["fact"]["sources"]) == 2
+
+    # differing PROSE (country wording) is not a conflict — highest confidence
+    # wins and both sources are retained
     country = _find_slot(profile, "country")
-    assert country["fact"]["verification_state"] == "conflicting"
+    assert country["fact"]["verification_state"] == "unverified"
+    assert country["fact"]["value"] == "Testland"  # 0.95 conf beat the 0.6 variant
     assert len(country["fact"]["sources"]) == 2
 
 
@@ -65,12 +72,12 @@ def test_verify_and_inbox(client):
 def test_resolve_conflict(client):
     data = _create(client)
     profile = client.get(f"/universities/{data['university']['id']}").json()
-    country = _find_slot(profile, "country")["fact"]
-    assert country["verification_state"] == "conflicting"
+    tuition = _find_slot(profile, "tuition_international")["fact"]
+    assert tuition["verification_state"] == "conflicting"
 
-    chosen = country["sources"][0]
+    chosen = tuition["sources"][0]
     resolved = client.post(
-        f"/facts/{country['id']}/resolve-conflict", json={"source_id": chosen["id"]}
+        f"/facts/{tuition['id']}/resolve-conflict", json={"source_id": chosen["id"]}
     ).json()
     assert resolved["verification_state"] == "verified"
     assert resolved["value"] == chosen["extracted_value"]

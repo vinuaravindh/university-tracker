@@ -59,7 +59,14 @@ export default function UniversityProfilePage() {
   const fieldCategories = categories
     .map((g) => ({ ...g, fields: g.fields.filter((f) => f.content_type === "field") }))
     .filter((g) => g.fields.length > 0);
-  const briefs = categories.flatMap((g) => g.fields.filter((f) => f.content_type === "brief"));
+  // Ask-box answers land in the "Q&A" category — surface them in their own
+  // section rather than mixed into the base briefs, so they're easy to find.
+  const qaSlots = categories.flatMap((g) => g.fields).filter((f) => f.category === "Q&A" && f.fact);
+  const briefs = categories.flatMap((g) =>
+    g.fields.filter((f) => f.content_type === "brief" && f.category !== "Q&A")
+  );
+  const askRun = latest_run?.trigger === "ask" ? latest_run : null;
+  const askAnswered = askRun ? qaSlots.some((s) => s.label === askRun.question) : false;
 
   return (
     <div className="space-y-5">
@@ -109,6 +116,29 @@ export default function UniversityProfilePage() {
           Ask
         </button>
       </div>
+
+      {askRun?.status === "succeeded" && !askAnswered && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700">
+          No answer found for “{askRun.question}” on the crawled pages. Configure a search provider
+          (SearXNG or Tavily) to look beyond the site, or add the answer manually below.
+        </div>
+      )}
+
+      {qaSlots.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+            Questions &amp; answers
+          </h3>
+          {qaSlots.map((slot) => (
+            <BriefCard
+              key={slot.key}
+              slot={slot}
+              defaultOpen={slot.label === askRun?.question}
+              onVerify={(factId) => verify.mutate(factId)}
+            />
+          ))}
+        </section>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">

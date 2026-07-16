@@ -45,6 +45,12 @@ class FakeLLM:
                     field_key="housing", value="Guaranteed for freshmen", confidence=0.5,
                     source_url=page_url, excerpt="",
                 ),
+                # a differing numeric tuition on the home page conflicts with the
+                # admissions page's value below (45,000 vs 32,000)
+                ExtractedFact(
+                    field_key="tuition_international", value="USD 45,000 per year", confidence=0.7,
+                    source_url=page_url, excerpt="International students pay $45,000 per year",
+                ),
             ],
             "https://example-university.edu/admissions": [
                 ExtractedFact(
@@ -55,10 +61,11 @@ class FakeLLM:
                     field_key="tuition_international", value="USD 32,000/year", confidence=0.9,
                     source_url=page_url, excerpt="International tuition is $32,000 per year",
                 ),
-                # conflicting country value → should flag the fact as conflicting
+                # a differently-worded country value — prose, NOT a conflict:
+                # highest-confidence value wins, both kept as sources
                 ExtractedFact(
-                    field_key="country", value="Testlandia", confidence=0.6,
-                    source_url=page_url, excerpt="Testlandia",
+                    field_key="country", value="Testland (Republic of)", confidence=0.6,
+                    source_url=page_url, excerpt="Republic of Testland",
                 ),
             ],
         }

@@ -5,11 +5,13 @@ import VerifyBadge from "./VerifyBadge";
 export default function BriefCard({
   slot,
   onVerify,
+  defaultOpen = false,
 }: {
   slot: FieldSlot;
   onVerify: (factId: string) => void;
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const fact = slot.fact;
 
   return (
