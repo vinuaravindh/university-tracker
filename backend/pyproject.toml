@@ -1,0 +1,33 @@
+[project]
+name = "unitrack-backend"
+version = "0.1.0"
+description = "UniTrack backend — research and tracking workspace for prospective university applicants"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "sqlalchemy>=2.0",
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "markdownify>=0.12",
+    "langgraph>=0.2",
+    "ics>=0.7",
+]
+
+[project.optional-dependencies]
+gemini = ["google-genai>=1.0"]
+postgres = ["psycopg[binary]>=3.1"]
+crawl4ai = ["crawl4ai>=0.4"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
