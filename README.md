@@ -101,7 +101,17 @@ cd backend && .venv/bin/python -m pytest
 The suite drives the full Phase 0 flow (URL → crawl → extract → persist → review → verify → 
 conflict resolution) against a deterministic fake LLM and crawler.
 
-### Maintenance
+### Maintenance & diagnostics
+
+Inspect why facts were flagged as conflicting — dumps every conflicting fact with its sources,
+excerpts, and a suspected cause (`numeric-heuristic` vs `llm-reconcile`, and a unit/context-mismatch
+hint for per-credit vs per-year style numbers). Read-only:
+
+```bash
+cd backend && python -m app.scripts.dump_conflicts            # text report
+python -m app.scripts.dump_conflicts --university Calgary     # filter by name
+python -m app.scripts.dump_conflicts --json > conflicts.json  # machine-readable
+```
 
 If you researched universities before the conflict rule was narrowed to numeric fields, clear the
 old false conflicts in place (no re-crawl, uses stored sources):
